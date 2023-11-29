@@ -1,48 +1,63 @@
-import { createHmac } from "crypto";
-import { request } from "https";
+import {DeviceMeta, SwitchbotApi, WoIOSensor} from "./src/switchbot-api";
+import {Server} from "node:http";
+import {getConfig} from "./config";
 
-const token = "yourToken";
-const secret = "yourSecret";
-const t = Date.now();
-const nonce = "requestID";
-const data = token + t + nonce;
-const signTerm = createHmac('sha256', secret)
-    .update(Buffer.from(data, 'utf-8'))
-    .digest();
-const sign = signTerm.toString("base64");
-console.log(sign);
-
-const body = JSON.stringify({
-    "command": "turnOn",
-    "parameter": "default",
-    "commandType": "command"
+const config = getConfig();
+/*
+const switchbot = new SwitchbotApi(config)
+switchbot.listDevices().then((devicelist) => {
+    devicelist.forEach((device: Device) => {
+        switchbot.getDevice<WoIOSensor>(device.deviceId).then(status => console.log(device, status));
+    });
 });
-const deviceId = "MAC";
-const options = {
-    hostname: 'api.switch-bot.com',
-    port: 443,
-    path: `/v1.1/devices/${deviceId}/commands`,
-    method: 'POST',
-    headers: {
-        "Authorization": token,
-        "sign": sign,
-        "nonce": nonce,
-        "t": t,
-        'Content-Type': 'application/json',
-        'Content-Length': body.length,
-    },
-};
+*/
 
-const req = request(options, res => {
-    console.log(`statusCode: ${res.statusCode}`);
-    res.on('data', d => {
-        process.stdout.write(d);
+function fmtMetric(metric: string, attributes: Record<string, string>, value: string, timestamp?: number) {
+    const attrs = Object.entries(attributes).map(([k, v], i) => {
+        return `${k}="${v}"`
+    }).join(' ')
+
+    return `${metric}{${attrs}} ${value}${timestamp ? ' ' + timestamp : ''}\n`
+}
+
+function metricProperties(d: DeviceMeta): Record<string, string> {
+    return {id: d.deviceId, name: d.deviceName, hub_device_id: d.hubDeviceId}
+}
+
+const hs = new Server((req, res) => {
+   if  (req.url !== '/metrics') {
+       res.statusCode = 404;
+       return res.end();
+   }
+
+    const switchbot = new SwitchbotApi(config)
+    switchbot.listDevices().then((devicelist) => {
+        const promises = devicelist.map(deviceMeta => switchbot.getDevice<WoIOSensor>(deviceMeta.deviceId).then(dS => ({dS, deviceMeta})));
+        Promise.allSettled(promises).then(results => {
+            res.setHeader('Content-Type', 'text/plain;charset=utf-8')
+            results.forEach(singleResult => {
+                if (singleResult.status === 'fulfilled') {
+                    const s = singleResult.value;
+                    try {
+                        const properties = metricProperties(s.deviceMeta)
+                        res.write(fmtMetric('switchbot_humidity', properties, s.dS.humidity.toString()))
+                        res.write(fmtMetric('switchbot_temperature', properties, s.dS.temperature.toString()))
+                        if (s.dS.battery) {
+                            res.write(fmtMetric('switchbot_battery', properties, s.dS.battery.toString()))
+                        }
+                        if (s.dS.lightLevel) {
+                            res.write(fmtMetric('switchbot_lightlevel', properties, s.dS.lightLevel.toString()))
+                        }
+                    } catch (e) {
+                        console.error(s, e)
+                    }
+                }
+            })
+
+            res.statusCode = 200
+            res.end()
+        });
     });
 });
 
-req.on('error', error => {
-    console.error(error);
-});
-
-req.write(body);
-req.end();
+hs.listen(8070);

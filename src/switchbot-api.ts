@@ -1,0 +1,146 @@
+import {createHmac} from "crypto";
+import {RequestOptions} from "node:http";
+import {OutgoingHttpHeaders} from "http";
+import {request} from "https";
+
+export interface Device {
+    deviceId: string
+    deviceName: string
+    deviceType: string
+    enableCloudService: boolean
+    hubDeviceId: string
+}
+
+export interface GetDevicesResponse {
+    statusCode: number
+    body: {
+        deviceList: Device[]
+        infraredRemoteList: unknown[]
+        message: string
+    }
+}
+
+export interface GetDeviceResponse<DEVICE_STATUS> {
+    statusCode: number
+    body: DEVICE_STATUS
+}
+
+
+export interface SwitchBotEndpoint {
+    port: number;
+    host: string;
+}
+
+export interface SwitchbotSecrets {
+    token: string;
+    secret: string;
+}
+
+type Percentage = number // actually, an int[0…100]
+
+export interface DeviceMeta {
+    deviceId: string
+    deviceName: string
+    deviceType: string
+    hubDeviceId: string
+    enableCloudService: boolean
+}
+
+export interface DeviceStatus {
+    version: string
+    deviceId: string // MAC address
+    deviceType: string
+    hubDeviceId: string // MAC address
+}
+
+export interface WoIOSensor extends DeviceStatus {
+    temperature: number
+    battery?: Percentage // percentage
+    lightLevel?: number
+    humidity: Percentage
+    deviceType: 'WoIOSensor'
+}
+
+export const defaultSwitchbotEndpoint: SwitchBotEndpoint = {
+    host: 'api.switch-bot.com',
+    port: 443,
+}
+
+export class SwitchbotApi {
+    constructor(
+        private readonly secrets: SwitchbotSecrets,
+        private readonly endpoint?: SwitchBotEndpoint,
+        private readonly now?: Date,
+    ) {
+        if (!this.endpoint) {
+            this.endpoint = defaultSwitchbotEndpoint
+        }
+    }
+
+    public async listDevices(): Promise<DeviceMeta[]> {
+        const opts = this.buildRequestOptions('GET', '/v1.1/devices')
+        let x = await this.doRequest<GetDevicesResponse>(opts);
+        return x.body.deviceList;
+    }
+
+    public async getDevice<DEVICE_TYPE>(deviceId: string): Promise<DEVICE_TYPE> {
+        const opts = this.buildRequestOptions('GET', `/v1.1/devices/${deviceId}/status`)
+        let r = await this.doRequest<GetDeviceResponse<DEVICE_TYPE>>(opts);
+        return r.body;
+    }
+
+    private buildRequestOptions(method: string, path: string): RequestOptions {
+        return {
+            hostname: this.endpoint.host,
+            port: this.endpoint.port,
+            path: path,
+            method: method,
+            headers: buildRequestHeaders(this.secrets.token, this.secrets.secret, this.now || new Date()),
+        }
+    }
+
+    private doRequest<T>(options: RequestOptions): Promise<T> {
+        return new Promise(
+            function (resolve, reject) {
+                let response = '';
+                const req = request(options, res => {
+                    res.on('data', d => {
+                        response += d;
+                    });
+                    res.on('end', () => {
+                        try {
+                            resolve(JSON.parse(response));
+                        } catch (e) {
+                            reject(e);
+                        }
+                    })
+                });
+
+                req.on('error', error => {
+                    console.error(error);
+                });
+                req.end();
+            }
+        );
+
+    }
+
+}
+
+export function buildRequestHeaders(token: string, secret: string, now: Date): OutgoingHttpHeaders {
+
+    const t = now.getTime();
+    const nonce = "requestID";
+    const data = token + t + nonce;
+    const signTerm = createHmac('sha256', secret)
+        .update(Buffer.from(data, 'utf-8'))
+        .digest();
+    const sign = signTerm.toString("base64");
+
+    return {
+        Authorization: token,
+        sign: sign,
+        nonce: nonce,
+        t: t,
+    }
+}
