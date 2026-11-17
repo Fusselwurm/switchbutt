@@ -1,14 +1,29 @@
 import {existsSync, readFileSync} from "fs";
 
-export interface Config {
+type Mode = 'scraper'|'webhook'
+
+export interface ScraperConfig {
     secret: string
     token: string
+    mode: 'scraper'
+}
+
+export interface WebhookConfig {
+    mode: 'webhook'
+
+}
+
+export type Config = ScraperConfig|WebhookConfig
+
+function isMode(str: string): str is Mode {
+    
 }
 
 function getConfigFromEnv(): Config {
     return {
         secret: process.env.SWITCHBUTT_SECRET,
         token: process.env.SWITCHBUTT_TOKEN,
+        mode: process.env.SWITCHBUTT_MODE === 'scraper'
     }
 }
 

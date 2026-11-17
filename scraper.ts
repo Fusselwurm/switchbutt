@@ -1,0 +1,53 @@
+import {DeviceMeta, SwitchbotApi, WoIOSensor} from "./src/switchbot-api";
+import {Server} from "node:http";
+
+function fmtMetric(metric: string, attributes: Record<string, string>, value: string, timestamp?: number) {
+    const attrs = Object.entries(attributes).map(([k, v], i) => {
+        return `${k}="${v}"`
+    }).join(' ')
+
+    return `${metric}{${attrs}} ${value}${timestamp ? ' ' + timestamp : ''}\n`
+}
+
+function metricProperties(d: DeviceMeta): Record<string, string> {
+    return {id: d.deviceId, name: d.deviceName, hub_device_id: d.hubDeviceId}
+}
+
+export function newScraper(config: Config): Server {
+    return new Server((req, res) => {
+        if  (req.url !== '/metrics') {
+            res.statusCode = 404;
+            return res.end();
+        }
+
+        const switchbot = new SwitchbotApi(config)
+        switchbot.listDevices().then((devicelist) => {
+            const promises = devicelist.map(deviceMeta => switchbot.getDevice<WoIOSensor>(deviceMeta.deviceId).then(dS => ({dS, deviceMeta})));
+            Promise.allSettled(promises).then(results => {
+                res.setHeader('Content-Type', 'text/plain;charset=utf-8')
+                results.forEach(singleResult => {
+                    if (singleResult.status === 'fulfilled') {
+                        const s = singleResult.value;
+                        try {
+                            const properties = metricProperties(s.deviceMeta)
+                            res.write(fmtMetric('switchbot_humidity', properties, s.dS.humidity.toString()))
+                            res.write(fmtMetric('switchbot_temperature', properties, s.dS.temperature.toString()))
+                            if (s.dS.battery) {
+                                res.write(fmtMetric('switchbot_battery', properties, s.dS.battery.toString()))
+                            }
+                            if (s.dS.lightLevel) {
+                                res.write(fmtMetric('switchbot_lightlevel', properties, s.dS.lightLevel.toString()))
+                            }
+                        } catch (e) {
+                            console.error(s, e)
+                        }
+                    }
+                })
+
+                res.statusCode = 200
+                res.end()
+            });
+        });
+    });
+
+}
