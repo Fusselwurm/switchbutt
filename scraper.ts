@@ -1,3 +1,4 @@
+import {Config} from "./config";
 import {DeviceMeta, SwitchbotApi, WoIOSensor} from "./src/switchbot-api";
 import {Server} from "node:http";
 
@@ -14,6 +15,9 @@ function metricProperties(d: DeviceMeta): Record<string, string> {
 }
 
 export function newScraper(config: Config): Server {
+    if (config.mode !== 'scraper') {
+        throw new Error('The scraper requires scraper mode configuration')
+    }
     return new Server((req, res) => {
         if  (req.url !== '/metrics') {
             res.statusCode = 404;

@@ -1,5 +1,31 @@
-#  SwitchBot API - Spielerei
+# SwitchBot webhook exporter
 
-## configuration
+The daemon accepts SwitchBot webhook events and exposes the latest reported sensor values as Prometheus metrics. It listens on port `8070`; in webhook mode it does not poll the SwitchBot API.
 
-create `config.json` (see `config.example.json`) or set env variables `SWITCHBUTT_SECRET` and `SWITCHBUTT_TOKEN` .
+## Configuration
+
+Create `config.json` with:
+
+```json
+{
+  "mode": "webhook"
+}
+```
+
+Or set `SWITCHBUTT_MODE=webhook`. The webhook receiver is `POST /webhook` and Prometheus scrapes `GET /metrics`. The receiver must be reachable by SwitchBot over HTTPS; terminate TLS in a reverse proxy if needed and forward requests to port `8070`.
+
+Register the public receiver URL with SwitchBot using its API:
+
+```json
+{
+  "action": "setupWebhook",
+  "url": "https://your-domain.example/webhook",
+  "deviceList": "ALL"
+}
+```
+
+Send that body as an authenticated `POST` to `https://api.switch-bot.com/v1.1/webhook/setupWebhook`. See the [SwitchBot API webhook documentation](https://github.com/OpenWonderLabs/SwitchBotAPI#webhook) for request signing.
+
+The exporter caches the latest received temperature, humidity, battery, and light-level values in memory. It emits `switchbot_temperature`, `switchbot_humidity`, `switchbot_battery`, and `switchbot_lightlevel` with `id` and `device_type` labels. Values are unavailable until SwitchBot sends an event and are lost when the process restarts.
+
+To keep using the legacy polling exporter, set `"mode": "scraper"` and provide `token` and `secret` in `config.json`, or set `SWITCHBUTT_MODE=scraper`, `SWITCHBUTT_TOKEN`, and `SWITCHBUTT_SECRET`.

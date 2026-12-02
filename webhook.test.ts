@@ -1,0 +1,60 @@
+import {strictEqual} from "node:assert";
+import {after, before, test} from "node:test";
+import {AddressInfo} from "node:net";
+import {Server} from "node:http";
+import {newWebhook} from "./webhook";
+
+let server: Server
+let baseUrl: string
+
+before(async () => {
+    server = newWebhook()
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as AddressInfo
+    baseUrl = `http://127.0.0.1:${address.port}`
+})
+
+after(async () => {
+    await new Promise<void>((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve())
+    })
+})
+
+test('caches sensor webhook data and serves it as Prometheus metrics', async () => {
+    const response = await fetch(`${baseUrl}/webhook`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            eventType: 'changeReport',
+            eventVersion: '1',
+            context: {
+                deviceType: 'WoIOSensor',
+                deviceMac: 'AA:BB:CC',
+                temperature: 21.5,
+                humidity: 48,
+                battery: 95,
+                lightLevel: 3,
+            },
+        }),
+    })
+    strictEqual(response.status, 200)
+
+    const metricsResponse = await fetch(`${baseUrl}/metrics`)
+    strictEqual(metricsResponse.status, 200)
+    const metrics = await metricsResponse.text()
+    strictEqual(metrics, [
+        'switchbot_temperature{id="AA:BB:CC",device_type="WoIOSensor"} 21.5\n',
+        'switchbot_humidity{id="AA:BB:CC",device_type="WoIOSensor"} 48\n',
+        'switchbot_battery{id="AA:BB:CC",device_type="WoIOSensor"} 95\n',
+        'switchbot_lightlevel{id="AA:BB:CC",device_type="WoIOSensor"} 3\n',
+    ].join(''))
+})
+
+test('rejects malformed webhook payloads', async () => {
+    const response = await fetch(`${baseUrl}/webhook`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{"eventType":',
+    })
+    strictEqual(response.status, 400)
+})
