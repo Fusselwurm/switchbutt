@@ -1,0 +1,4 @@
+config.*.json
+*.js
+node_modules/
+.devcontainer/
