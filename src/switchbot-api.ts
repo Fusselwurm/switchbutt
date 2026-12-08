@@ -69,12 +69,9 @@ export const defaultSwitchbotEndpoint: SwitchBotEndpoint = {
 export class SwitchbotApi {
     constructor(
         private readonly secrets: SwitchbotSecrets,
-        private readonly endpoint?: SwitchBotEndpoint,
+        private readonly endpoint: SwitchBotEndpoint  = defaultSwitchbotEndpoint,
         private readonly now?: Date,
     ) {
-        if (!this.endpoint) {
-            this.endpoint = defaultSwitchbotEndpoint
-        }
     }
 
     public async listDevices(): Promise<DeviceMeta[]> {
