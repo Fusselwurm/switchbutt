@@ -38,3 +38,7 @@ The command submits the HTTPS URL for all devices and reports SwitchBot API erro
 The exporter caches the latest received temperature, humidity, battery, and light-level values in memory. It emits `switchbot_temperature`, `switchbot_humidity`, `switchbot_battery`, and `switchbot_lightlevel` with `id` and `device_type` labels. Values are unavailable until SwitchBot sends an event and are lost when the process restarts.
 
 To keep using the legacy polling exporter, set `"mode": "scraper"` and provide `token` and `secret` in `config.json`, or set `SWITCHBUTT_MODE=scraper`, `SWITCHBUTT_TOKEN`, and `SWITCHBUTT_SECRET`.
+
+## Docker image
+
+Pushing a Git tag builds and publishes the corresponding image to `ghcr.io/fusselwurm/switchbutt` with the tag as its image tag.
