@@ -10,8 +10,9 @@
     "tsx": "^4.20.6"
   },
   "scripts": {
-    "build": "tsc index.ts",
+    "build": "tsc index.ts setup-webhook.ts",
     "run": "node index.js",
-    "dev": "tsc index.ts && node index.js"
+    "dev": "tsc index.ts setup-webhook.ts && node index.js",
+    "setup-webhook": "node setup-webhook.js"
   }
 }

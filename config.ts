@@ -10,6 +10,8 @@ export interface ScraperConfig {
 
 export interface WebhookConfig {
     mode: 'webhook'
+    secret?: string
+    token?: string
 }
 
 export type Config = ScraperConfig|WebhookConfig
@@ -23,9 +25,13 @@ function getConfigFromEnv(): Config {
     if (!isMode(configuredMode)) {
         throw new Error(`Invalid SWITCHBUTT_MODE: ${configuredMode}`)
     }
-    if (configuredMode === 'webhook') return {mode: 'webhook'}
-
     const {SWITCHBUTT_SECRET: secret, SWITCHBUTT_TOKEN: token} = process.env
+    if (Boolean(secret) !== Boolean(token)) {
+        throw new Error('SWITCHBUTT_SECRET and SWITCHBUTT_TOKEN must be configured together')
+    }
+    if (configuredMode === 'webhook') {
+        return {mode: 'webhook', ...(secret && token ? {secret, token} : {})}
+    }
     if (!secret || !token) {
         throw new Error('SWITCHBUTT_SECRET and SWITCHBUTT_TOKEN are required in scraper mode')
     }
@@ -44,7 +50,14 @@ function parseConfig(contents: string): Config {
     if (!isMode(mode)) {
         throw new Error('Configuration mode must be "webhook" or "scraper"')
     }
-    if (mode === 'webhook') return {mode}
+    if (mode === 'webhook') {
+        const {secret, token} = config
+        if (secret === undefined && token === undefined) return {mode}
+        if (typeof secret !== 'string' || !secret || typeof token !== 'string' || !token) {
+            throw new Error('Webhook mode requires both token and secret, or neither')
+        }
+        return {mode, secret, token}
+    }
     if (typeof config.token !== 'string' || !config.token ||
         typeof config.secret !== 'string' || !config.secret) {
         throw new Error('Scraper mode requires non-empty token and secret values')

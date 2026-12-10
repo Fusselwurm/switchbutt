@@ -25,6 +25,12 @@ export interface GetDeviceResponse<DEVICE_STATUS> {
     body: DEVICE_STATUS
 }
 
+export interface SwitchBotApiResponse {
+    statusCode: number
+    body: unknown
+    message: string
+}
+
 
 export interface SwitchBotEndpoint {
     port: number;
@@ -86,6 +92,30 @@ export class SwitchbotApi {
         return r.body;
     }
 
+    public async setupWebhook(url: string): Promise<SwitchBotApiResponse> {
+        const webhookUrl = new URL(url)
+        if (webhookUrl.protocol !== 'https:') {
+            throw new Error('SwitchBot webhook URL must use HTTPS')
+        }
+
+        const body = JSON.stringify({
+            action: 'setupWebhook',
+            url: webhookUrl.toString(),
+            deviceList: 'ALL',
+        })
+        const options = this.buildRequestOptions('POST', '/v1.1/webhook/setupWebhook')
+        options.headers = {
+            ...options.headers,
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body),
+        }
+        const response = await this.doRequest<SwitchBotApiResponse>(options, body)
+        if (response.statusCode !== 100) {
+            throw new Error(`SwitchBot webhook setup failed: ${response.message}`)
+        }
+        return response
+    }
+
     private buildRequestOptions(method: string, path: string): RequestOptions {
         return {
             hostname: this.endpoint.host,
@@ -96,7 +126,7 @@ export class SwitchbotApi {
         }
     }
 
-    private doRequest<T>(options: RequestOptions): Promise<T> {
+    private doRequest<T>(options: RequestOptions, body?: string): Promise<T> {
         return new Promise(
             function (resolve, reject) {
                 let response = '';
@@ -106,6 +136,10 @@ export class SwitchbotApi {
                     });
                     res.on('end', () => {
                         try {
+                            if (res.statusCode === undefined || res.statusCode < 200 || res.statusCode >= 300) {
+                                reject(new Error(`SwitchBot API returned HTTP ${res.statusCode ?? 'unknown'}`))
+                                return
+                            }
                             resolve(JSON.parse(response));
                         } catch (e) {
                             reject(e);
@@ -114,8 +148,9 @@ export class SwitchbotApi {
                 });
 
                 req.on('error', error => {
-                    console.error(error);
+                    reject(error);
                 });
+                if (body !== undefined) req.write(body)
                 req.end();
             }
         );

@@ -1,3 +1,5 @@
 {
-  "mode": "webhook"
+  "mode": "webhook",
+  "token": "yourToken",
+  "secret": "yourSecret"
 }
