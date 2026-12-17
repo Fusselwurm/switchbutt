@@ -1,14 +1,19 @@
-import {existsSync, readFileSync} from "fs";
+import * as fs from "fs";
 
 type Mode = 'scraper' | 'webhook'
 
-export interface ScraperConfig {
+interface BaseConfig {
+    mode: Mode
+    port?: number
+}
+
+export interface ScraperConfig extends BaseConfig {
     secret: string
     token: string
     mode: 'scraper'
 }
 
-export interface WebhookConfig {
+export interface WebhookConfig extends BaseConfig {
     mode: 'webhook'
     secret?: string
     token?: string
@@ -25,17 +30,18 @@ function getConfigFromEnv(): Config {
     if (!isMode(configuredMode)) {
         throw new Error(`Invalid SWITCHBUTT_MODE: ${configuredMode}`)
     }
-    const {SWITCHBUTT_SECRET: secret, SWITCHBUTT_TOKEN: token} = process.env
+    const {SWITCHBUTT_SECRET: secret, SWITCHBUTT_TOKEN: token, SWITCHBUTT_PORT: portStr} = process.env
+    const port = parseInt(portStr || '', 10) || 80
     if (Boolean(secret) !== Boolean(token)) {
         throw new Error('SWITCHBUTT_SECRET and SWITCHBUTT_TOKEN must be configured together')
     }
     if (configuredMode === 'webhook') {
-        return {mode: 'webhook', ...(secret && token ? {secret, token} : {})}
+        return {mode: 'webhook', port, ...(secret && token ? {secret, token} : {})}
     }
     if (!secret || !token) {
         throw new Error('SWITCHBUTT_SECRET and SWITCHBUTT_TOKEN are required in scraper mode')
     }
-    return {mode: 'scraper', secret, token}
+    return {mode: 'scraper', port, secret, token}
 }
 
 function parseConfig(contents: string): Config {
@@ -67,9 +73,9 @@ function parseConfig(contents: string): Config {
 
 export function getConfig(): Config {
     const configPath = './config.json';
-    if (!existsSync(configPath)) {
+    if (!fs.existsSync(configPath)) {
         return getConfigFromEnv();
     }
-    const contents = readFileSync(configPath, { encoding: 'utf8', flag: 'r' })
+    const contents = fs.readFileSync(configPath, { encoding: 'utf8', flag: 'r' })
     return parseConfig(contents)
 }

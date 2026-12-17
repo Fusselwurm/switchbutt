@@ -1,4 +1,5 @@
 import {IncomingMessage, Server} from "node:http";
+import {Buffer} from "node:buffer";
 
 type SensorMetric = 'temperature' | 'humidity' | 'battery' | 'lightLevel'
 type SensorMetrics = Partial<Record<SensorMetric, number>>

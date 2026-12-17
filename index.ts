@@ -4,4 +4,4 @@ import {newWebhook} from "./webhook";
 
 const config = getConfig();
 const server = config.mode === 'scraper' ? newScraper(config) : newWebhook();
-server.listen(8070);
+server.listen(config.port);
