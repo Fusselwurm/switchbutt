@@ -49,6 +49,7 @@ async function readEvent(req: IncomingMessage): Promise<WebhookEvent> {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         throw new InvalidPayloadError('Webhook payload must be a JSON object')
     }
+    console.info('Received SwitchBot webhook event', payload)
     const event = payload as Record<string, unknown>
     if (typeof event.eventType !== 'string' || !event.context ||
         typeof event.context !== 'object' || Array.isArray(event.context)) {
