@@ -35,7 +35,7 @@ npm run setup-webhook -- https://your-domain.example/webhook
 
 The command submits the HTTPS URL for all devices and reports SwitchBot API errors.
 
-The exporter caches the latest received temperature, humidity, battery, and light-level values in memory. It emits `switchbot_temperature`, `switchbot_humidity`, `switchbot_battery`, and `switchbot_lightlevel` with `id` and `device_type` labels. Values are unavailable until SwitchBot sends an event and are lost when the process restarts.
+When `token` and `secret` are configured in webhook mode, startup fetches the device inventory from the SwitchBot API. The exporter merges received change reports into this metadata and caches the latest temperature, humidity, battery, and light-level values in memory. It emits `switchbot_temperature`, `switchbot_humidity`, `switchbot_battery`, and `switchbot_lightlevel` with `id`, `name`, `hub_device_id`, and `device_type` labels. Values are unavailable until SwitchBot sends an event and are lost when the process restarts. Without API credentials, webhook-only operation remains available, but device names and hub IDs are unavailable.
 
 To keep using the legacy polling exporter, set `"mode": "scraper"` and provide `token` and `secret` in `config.json`, or set `SWITCHBUTT_MODE=scraper`, `SWITCHBUTT_TOKEN`, and `SWITCHBUTT_SECRET`.
 

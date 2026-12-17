@@ -8,7 +8,13 @@ let server: Server
 let baseUrl: string
 
 before(async () => {
-    server = newWebhook()
+    server = newWebhook([{
+        deviceId: 'AA:BB:CC',
+        deviceName: 'Living room sensor',
+        deviceType: 'WoIOSensor',
+        hubDeviceId: '11:22:33',
+        enableCloudService: true,
+    }])
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const address = server.address() as AddressInfo
     baseUrl = `http://127.0.0.1:${address.port}`
@@ -43,10 +49,31 @@ test('caches sensor webhook data and serves it as Prometheus metrics', async () 
     strictEqual(metricsResponse.status, 200)
     const metrics = await metricsResponse.text()
     strictEqual(metrics, [
-        'switchbot_temperature{id="AA:BB:CC",device_type="WoIOSensor"} 21.5\n',
-        'switchbot_humidity{id="AA:BB:CC",device_type="WoIOSensor"} 48\n',
-        'switchbot_battery{id="AA:BB:CC",device_type="WoIOSensor"} 95\n',
-        'switchbot_lightlevel{id="AA:BB:CC",device_type="WoIOSensor"} 3\n',
+        'switchbot_temperature{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 21.5\n',
+        'switchbot_humidity{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 48\n',
+        'switchbot_battery{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 95\n',
+        'switchbot_lightlevel{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 3\n',
+    ].join(''))
+})
+
+test('merges later events without losing prior metadata or metric values', async () => {
+    const response = await fetch(`${baseUrl}/webhook`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+            eventType: 'changeReport',
+            context: {deviceMac: 'AA:BB:CC', humidity: 51},
+        }),
+    })
+    strictEqual(response.status, 200)
+
+    const metricsResponse = await fetch(`${baseUrl}/metrics`)
+    const metrics = await metricsResponse.text()
+    strictEqual(metrics, [
+        'switchbot_temperature{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 21.5\n',
+        'switchbot_humidity{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 51\n',
+        'switchbot_battery{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 95\n',
+        'switchbot_lightlevel{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 3\n',
     ].join(''))
 })
 

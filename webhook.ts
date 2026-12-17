@@ -1,11 +1,14 @@
 import {IncomingMessage, Server} from "node:http";
 import {Buffer} from "node:buffer";
+import {DeviceMeta} from "./src/switchbot-api";
 
 type SensorMetric = 'temperature' | 'humidity' | 'battery' | 'lightLevel'
 type SensorMetrics = Partial<Record<SensorMetric, number>>
 
 interface SensorSnapshot {
     deviceType: string
+    deviceName?: string
+    hubDeviceId?: string
     metrics: SensorMetrics
 }
 
@@ -14,7 +17,6 @@ interface WebhookEvent {
     context: Record<string, unknown>
 }
 
-const snapshots = new Map<string, SensorSnapshot>()
 const metricNames: Record<SensorMetric, string> = {
     temperature: 'switchbot_temperature',
     humidity: 'switchbot_humidity',
@@ -58,10 +60,15 @@ async function readEvent(req: IncomingMessage): Promise<WebhookEvent> {
     return {eventType: event.eventType, context: event.context as Record<string, unknown>}
 }
 
-function storeSensorEvent(event: WebhookEvent): void {
-    const {deviceMac, deviceType, ...values} = event.context
-    if (typeof deviceMac !== 'string' || !deviceMac ||
-        typeof deviceType !== 'string' || !deviceType) return
+function storeSensorEvent(event: WebhookEvent, snapshots: Map<string, SensorSnapshot>): void {
+    const {deviceMac, deviceType, deviceName, hubDeviceId, ...values} = event.context
+    if (typeof deviceMac !== 'string' || !deviceMac) return
+
+    const existing = snapshots.get(deviceMac)
+    const updatedDeviceType = typeof deviceType === 'string' && deviceType
+        ? deviceType
+        : existing?.deviceType
+    if (!updatedDeviceType) return
 
     const metrics: SensorMetrics = {}
     for (const key of Object.keys(metricNames) as SensorMetric[]) {
@@ -70,11 +77,11 @@ function storeSensorEvent(event: WebhookEvent): void {
             metrics[key] = value
         }
     }
-    if (!Object.keys(metrics).length) return
-
-    const existing = snapshots.get(deviceMac)
     snapshots.set(deviceMac, {
-        deviceType,
+        ...existing,
+        deviceType: updatedDeviceType,
+        ...(typeof deviceName === 'string' ? {deviceName} : {}),
+        ...(typeof hubDeviceId === 'string' ? {hubDeviceId} : {}),
         metrics: {...existing?.metrics, ...metrics},
     })
 }
@@ -83,10 +90,15 @@ function escapeLabel(value: string): string {
     return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"')
 }
 
-function renderMetrics(): string {
+function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
     let output = ''
     snapshots.forEach((snapshot, deviceId) => {
-        const labels = `id="${escapeLabel(deviceId)}",device_type="${escapeLabel(snapshot.deviceType)}"`
+        const labels = [
+            `id="${escapeLabel(deviceId)}"`,
+            `name="${escapeLabel(snapshot.deviceName ?? '')}"`,
+            `hub_device_id="${escapeLabel(snapshot.hubDeviceId ?? '')}"`,
+            `device_type="${escapeLabel(snapshot.deviceType)}"`,
+        ].join(',')
         for (const [key, name] of Object.entries(metricNames) as [SensorMetric, string][]) {
             const value = snapshot.metrics[key]
             if (value !== undefined) output += `${name}{${labels}} ${value}\n`
@@ -95,12 +107,20 @@ function renderMetrics(): string {
     return output
 }
 
-export function newWebhook(): Server {
+export function newWebhook(devices: DeviceMeta[] = []): Server {
+    const snapshots = new Map<string, SensorSnapshot>(
+        devices.map(device => [device.deviceId, {
+            deviceType: device.deviceType,
+            deviceName: device.deviceName,
+            hubDeviceId: device.hubDeviceId,
+            metrics: {},
+        }]),
+    )
     return new Server((req, res) => {
         const path = req.url?.split('?')[0]
         if (path === '/webhook' && req.method === 'POST') {
             void readEvent(req).then(event => {
-                if (event.eventType === 'changeReport') storeSensorEvent(event)
+                if (event.eventType === 'changeReport') storeSensorEvent(event, snapshots)
                 res.statusCode = 200
                 res.end()
             }).catch(error => {
@@ -119,7 +139,7 @@ export function newWebhook(): Server {
         if (path === '/metrics' && req.method === 'GET') {
             res.statusCode = 200
             res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
-            res.end(renderMetrics())
+            res.end(renderMetrics(snapshots))
             return
         }
         res.statusCode = path === '/webhook' || path === '/metrics' ? 405 : 404
