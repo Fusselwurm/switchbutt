@@ -99,6 +99,7 @@ function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
             `hub_device_id="${escapeLabel(snapshot.hubDeviceId ?? '')}"`,
             `device_type="${escapeLabel(snapshot.deviceType)}"`,
         ].join(',')
+        output += `switchbot_device_info{${labels}} 1\n`
         for (const [key, name] of Object.entries(metricNames) as [SensorMetric, string][]) {
             const value = snapshot.metrics[key]
             if (value !== undefined) output += `${name}{${labels}} ${value}\n`

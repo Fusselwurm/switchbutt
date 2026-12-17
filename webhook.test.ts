@@ -26,6 +26,13 @@ after(async () => {
     })
 })
 
+test('exposes prefetched device metadata before any webhook event', async () => {
+    const response = await fetch(`${baseUrl}/metrics`)
+    strictEqual(response.status, 200)
+    strictEqual(await response.text(),
+        'switchbot_device_info{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 1\n')
+})
+
 test('caches sensor webhook data and serves it as Prometheus metrics', async () => {
     const response = await fetch(`${baseUrl}/webhook`, {
         method: 'POST',
@@ -49,6 +56,7 @@ test('caches sensor webhook data and serves it as Prometheus metrics', async () 
     strictEqual(metricsResponse.status, 200)
     const metrics = await metricsResponse.text()
     strictEqual(metrics, [
+        'switchbot_device_info{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 1\n',
         'switchbot_temperature{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 21.5\n',
         'switchbot_humidity{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 48\n',
         'switchbot_battery{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 95\n',
@@ -70,6 +78,7 @@ test('merges later events without losing prior metadata or metric values', async
     const metricsResponse = await fetch(`${baseUrl}/metrics`)
     const metrics = await metricsResponse.text()
     strictEqual(metrics, [
+        'switchbot_device_info{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 1\n',
         'switchbot_temperature{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 21.5\n',
         'switchbot_humidity{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 51\n',
         'switchbot_battery{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 95\n',
