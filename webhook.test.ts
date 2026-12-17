@@ -14,7 +14,12 @@ before(async () => {
         deviceType: 'WoIOSensor',
         hubDeviceId: '11:22:33',
         enableCloudService: true,
-    }])
+    }], new Map([['AA:BB:CC', {
+        temperature: 19.5,
+        humidity: 45,
+        battery: 90,
+        lightLevel: 2,
+    }]]))
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     const address = server.address() as AddressInfo
     baseUrl = `http://127.0.0.1:${address.port}`
@@ -30,7 +35,13 @@ test('exposes prefetched device metadata before any webhook event', async () => 
     const response = await fetch(`${baseUrl}/metrics`)
     strictEqual(response.status, 200)
     strictEqual(await response.text(),
-        'switchbot_device_info{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 1\n')
+        [
+            'switchbot_device_info{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 1\n',
+            'switchbot_temperature{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 19.5\n',
+            'switchbot_humidity{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 45\n',
+            'switchbot_battery{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 90\n',
+            'switchbot_lightlevel{id="AA:BB:CC",name="Living room sensor",hub_device_id="11:22:33",device_type="WoIOSensor"} 2\n',
+        ].join(''))
 })
 
 test('caches sensor webhook data and serves it as Prometheus metrics', async () => {

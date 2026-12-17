@@ -70,13 +70,7 @@ function storeSensorEvent(event: WebhookEvent, snapshots: Map<string, SensorSnap
         : existing?.deviceType
     if (!updatedDeviceType) return
 
-    const metrics: SensorMetrics = {}
-    for (const key of Object.keys(metricNames) as SensorMetric[]) {
-        const value = values[key]
-        if (typeof value === 'number' && Number.isFinite(value)) {
-            metrics[key] = value
-        }
-    }
+    const metrics = sensorMetrics(values)
     snapshots.set(deviceMac, {
         ...existing,
         deviceType: updatedDeviceType,
@@ -84,6 +78,17 @@ function storeSensorEvent(event: WebhookEvent, snapshots: Map<string, SensorSnap
         ...(typeof hubDeviceId === 'string' ? {hubDeviceId} : {}),
         metrics: {...existing?.metrics, ...metrics},
     })
+}
+
+function sensorMetrics(values: Record<string, unknown>): SensorMetrics {
+    const metrics: SensorMetrics = {}
+    for (const key of Object.keys(metricNames) as SensorMetric[]) {
+        const value = values[key]
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            metrics[key] = value
+        }
+    }
+    return metrics
 }
 
 function escapeLabel(value: string): string {
@@ -108,13 +113,16 @@ function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
     return output
 }
 
-export function newWebhook(devices: DeviceMeta[] = []): Server {
+export function newWebhook(
+    devices: DeviceMeta[] = [],
+    initialStatuses: Map<string, Record<string, unknown>> = new Map(),
+): Server {
     const snapshots = new Map<string, SensorSnapshot>(
         devices.map(device => [device.deviceId, {
             deviceType: device.deviceType,
             deviceName: device.deviceName,
             hubDeviceId: device.hubDeviceId,
-            metrics: {},
+            metrics: sensorMetrics(initialStatuses.get(device.deviceId) ?? {}),
         }]),
     )
     return new Server((req, res) => {

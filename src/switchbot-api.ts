@@ -16,13 +16,14 @@ export interface GetDevicesResponse {
     body: {
         deviceList: Device[]
         infraredRemoteList: unknown[]
-        message: string
     }
+    message: string
 }
 
 export interface GetDeviceResponse<DEVICE_STATUS> {
     statusCode: number
     body: DEVICE_STATUS
+    message: string
 }
 
 export interface SwitchBotApiResponse {
@@ -82,14 +83,20 @@ export class SwitchbotApi {
 
     public async listDevices(): Promise<DeviceMeta[]> {
         const opts = this.buildRequestOptions('GET', '/v1.1/devices')
-        let x = await this.doRequest<GetDevicesResponse>(opts);
-        return x.body.deviceList;
+        const response = await this.doRequest<GetDevicesResponse>(opts);
+        if (response.statusCode !== 100) {
+            throw new Error(`SwitchBot API device list request failed: ${response.message}`)
+        }
+        return response.body.deviceList;
     }
 
     public async getDevice<DEVICE_TYPE>(deviceId: string): Promise<DEVICE_TYPE> {
         const opts = this.buildRequestOptions('GET', `/v1.1/devices/${deviceId}/status`)
-        let r = await this.doRequest<GetDeviceResponse<DEVICE_TYPE>>(opts);
-        return r.body;
+        const response = await this.doRequest<GetDeviceResponse<DEVICE_TYPE>>(opts);
+        if (response.statusCode !== 100) {
+            throw new Error(`SwitchBot API status request failed for ${deviceId}: ${response.message}`)
+        }
+        return response.body;
     }
 
     public async setupWebhook(url: string): Promise<SwitchBotApiResponse> {

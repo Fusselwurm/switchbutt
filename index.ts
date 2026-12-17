@@ -10,13 +10,26 @@ async function start(): Promise<void> {
         server = newScraper(config)
     } else {
         let devices: DeviceMeta[] = []
+        const statuses = new Map<string, Record<string, unknown>>()
         if (config.token && config.secret) {
             console.info('Fetching device list from SwitchBot API')
-            devices = await new SwitchbotApi({token: config.token, secret: config.secret}).listDevices()
+            const switchbot = new SwitchbotApi({token: config.token, secret: config.secret})
+            devices = await switchbot.listDevices()
+            console.info(`Fetching initial status for ${devices.length} device(s) from SwitchBot API`)
+            const statusResults = await Promise.allSettled(
+                devices.map(device => switchbot.getDevice<Record<string, unknown>>(device.deviceId)),
+            )
+            statusResults.forEach((result, index) => {
+                if (result.status === 'fulfilled') {
+                    statuses.set(devices[index].deviceId, result.value)
+                } else {
+                    console.warn(`Failed to fetch initial status for SwitchBot device ${devices[index].deviceId}`, result.reason)
+                }
+            })
         } else {
             console.warn('No SwitchBot API credentials provided, webhook will not have any device metadata')
         }
-        server = newWebhook(devices)
+        server = newWebhook(devices, statuses)
     }
     server.listen(config.port);
     console.info(`SwitchButt ${config.mode} server listening on port ${config.port}`);
