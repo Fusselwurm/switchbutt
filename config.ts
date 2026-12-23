@@ -56,19 +56,20 @@ function parseConfig(contents: string): Config {
     if (!isMode(mode)) {
         throw new Error('Configuration mode must be "webhook" or "scraper"')
     }
+    const port = config.port ? parseInt(String(config.port), 10) : 80;
     if (mode === 'webhook') {
         const {secret, token} = config
         if (secret === undefined && token === undefined) return {mode}
         if (typeof secret !== 'string' || !secret || typeof token !== 'string' || !token) {
             throw new Error('Webhook mode requires both token and secret, or neither')
         }
-        return {mode, secret, token}
+        return {mode, secret, token, port}
     }
     if (typeof config.token !== 'string' || !config.token ||
         typeof config.secret !== 'string' || !config.secret) {
         throw new Error('Scraper mode requires non-empty token and secret values')
     }
-    return {mode, token: config.token, secret: config.secret}
+    return {mode, token: config.token, secret: config.secret, port}
 }
 
 export function getConfig(): Config {
