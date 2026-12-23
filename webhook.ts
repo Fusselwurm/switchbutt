@@ -10,11 +10,17 @@ interface SensorSnapshot {
     deviceName?: string
     hubDeviceId?: string
     metrics: SensorMetrics
+    online?: 0 | 1
 }
 
 interface WebhookEvent {
     eventType: string
     context: Record<string, unknown>
+}
+
+export interface WebhookOptions {
+    pollDeviceStatus?: (device: DeviceMeta) => Promise<Record<string, unknown>>
+    pollIntervalMs?: number
 }
 
 const metricNames: Record<SensorMetric, string> = {
@@ -23,6 +29,8 @@ const metricNames: Record<SensorMetric, string> = {
     battery: 'switchbot_battery',
     lightLevel: 'switchbot_lightlevel',
 }
+
+const defaultStatusPollIntervalMs = 5 * 60_000
 
 class PayloadTooLargeError extends Error {}
 class InvalidPayloadError extends Error {}
@@ -77,6 +85,7 @@ function storeSensorEvent(event: WebhookEvent, snapshots: Map<string, SensorSnap
         ...(typeof deviceName === 'string' ? {deviceName} : {}),
         ...(typeof hubDeviceId === 'string' ? {hubDeviceId} : {}),
         metrics: {...existing?.metrics, ...metrics},
+        ...(updatedDeviceType === 'WoIOSensor' ? {online: 1 as const} : {}),
     })
 }
 
@@ -89,6 +98,23 @@ function sensorMetrics(values: Record<string, unknown>): SensorMetrics {
         }
     }
     return metrics
+}
+
+function statusOnline(metrics: SensorMetrics): 0 | 1 | undefined {
+    const statusMetrics = [metrics.temperature, metrics.humidity, metrics.battery]
+    if (statusMetrics.every(value => value === 0)) return 0
+    if (statusMetrics.every(value => value !== undefined)) return 1
+    return undefined
+}
+
+function storeSensorStatus(deviceId: string, values: Record<string, unknown>, snapshots: Map<string, SensorSnapshot>): void {
+    const snapshot = snapshots.get(deviceId)
+    if (!snapshot || snapshot.deviceType !== 'WoIOSensor') return
+
+    const metrics = sensorMetrics(values)
+    const online = statusOnline(metrics)
+    snapshot.metrics = {...snapshot.metrics, ...metrics}
+    if (online !== undefined) snapshot.online = online
 }
 
 function escapeLabel(value: string): string {
@@ -105,6 +131,9 @@ function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
             `device_type="${escapeLabel(snapshot.deviceType)}"`,
         ].join(',')
         output += `switchbot_device_info{${labels}} 1\n`
+        if (snapshot.deviceType === 'WoIOSensor' && snapshot.online !== undefined) {
+            output += `switchbot_device_online{${labels}} ${snapshot.online}\n`
+        }
         for (const [key, name] of Object.entries(metricNames) as [SensorMetric, string][]) {
             const value = snapshot.metrics[key]
             if (value !== undefined) output += `${name}{${labels}} ${value}\n`
@@ -116,16 +145,19 @@ function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
 export function newWebhook(
     devices: DeviceMeta[] = [],
     initialStatuses: Map<string, Record<string, unknown>> = new Map(),
+    options: WebhookOptions = {},
 ): Server {
-    const snapshots = new Map<string, SensorSnapshot>(
-        devices.map(device => [device.deviceId, {
+    const snapshots = new Map<string, SensorSnapshot>(devices.map(device => {
+        const metrics = sensorMetrics(initialStatuses.get(device.deviceId) ?? {})
+        return [device.deviceId, {
             deviceType: device.deviceType,
             deviceName: device.deviceName,
             hubDeviceId: device.hubDeviceId,
-            metrics: sensorMetrics(initialStatuses.get(device.deviceId) ?? {}),
-        }]),
-    )
-    return new Server((req, res) => {
+            metrics,
+            online: device.deviceType === 'WoIOSensor' ? statusOnline(metrics) : undefined,
+        }]
+    }))
+    const server = new Server((req, res) => {
         const path = req.url?.split('?')[0]
         if (path === '/webhook' && req.method === 'POST') {
             void readEvent(req).then(event => {
@@ -154,4 +186,25 @@ export function newWebhook(
         res.statusCode = path === '/webhook' || path === '/metrics' ? 405 : 404
         res.end()
     })
+    const pollDeviceStatus = options.pollDeviceStatus
+    if (pollDeviceStatus) {
+        const sensors = devices.filter(device => device.deviceType === 'WoIOSensor')
+        let polling = false
+        const timer = setInterval(() => {
+            if (polling) return
+            polling = true
+            void Promise.allSettled(sensors.map(async device => {
+                try {
+                    storeSensorStatus(device.deviceId, await pollDeviceStatus(device), snapshots)
+                } catch (error) {
+                    console.warn(`Failed to poll status for SwitchBot device ${device.deviceId}`, error)
+                }
+            })).finally(() => {
+                polling = false
+            })
+        }, options.pollIntervalMs ?? defaultStatusPollIntervalMs)
+        timer.unref()
+        server.once('close', () => clearInterval(timer))
+    }
+    return server
 }

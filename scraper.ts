@@ -26,10 +26,12 @@ export function newScraper(config: Config): Server {
 
         const switchbot = new SwitchbotApi(config)
         switchbot.listDevices().then((devicelist) => {
+            console.debug(devicelist)
             const promises = devicelist.map(deviceMeta => switchbot.getDevice<WoIOSensor>(deviceMeta.deviceId).then(dS => ({dS, deviceMeta})));
             Promise.allSettled(promises).then(results => {
                 res.setHeader('Content-Type', 'text/plain;charset=utf-8')
                 results.forEach(singleResult => {
+                    console.debug(singleResult)
                     if (singleResult.status === 'fulfilled') {
                         const s = singleResult.value;
                         try {
