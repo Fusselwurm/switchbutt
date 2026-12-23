@@ -1,14 +1,7 @@
 import {Config} from "./config";
 import {DeviceMeta, SwitchbotApi, WoIOSensor} from "./src/switchbot-api";
+import {formatMetric} from "./src/prometheus-metric";
 import {Server} from "node:http";
-
-function fmtMetric(metric: string, attributes: Record<string, string>, value: string, timestamp?: number) {
-    const attrs = Object.entries(attributes).map(([k, v], i) => {
-        return `${k}="${v}"`
-    }).join(' ')
-
-    return `${metric}{${attrs}} ${value}${timestamp ? ' ' + timestamp : ''}\n`
-}
 
 function metricProperties(d: DeviceMeta): Record<string, string> {
     return {id: d.deviceId, name: d.deviceName, hub_device_id: d.hubDeviceId}
@@ -38,13 +31,13 @@ export function newScraper(config: Config): Server {
                         const s = singleResult.value;
                         try {
                             const properties = metricProperties(s.deviceMeta)
-                            res.write(fmtMetric('switchbot_humidity', properties, s.dS.humidity.toString(), s.timestamp))
-                            res.write(fmtMetric('switchbot_temperature', properties, s.dS.temperature.toString(), s.timestamp))
+                            res.write(formatMetric('switchbot_humidity', properties, s.dS.humidity, s.timestamp))
+                            res.write(formatMetric('switchbot_temperature', properties, s.dS.temperature, s.timestamp))
                             if (s.dS.battery) {
-                                res.write(fmtMetric('switchbot_battery', properties, s.dS.battery.toString(), s.timestamp))
+                                res.write(formatMetric('switchbot_battery', properties, s.dS.battery, s.timestamp))
                             }
                             if (s.dS.lightLevel) {
-                                res.write(fmtMetric('switchbot_lightlevel', properties, s.dS.lightLevel.toString(), s.timestamp))
+                                res.write(formatMetric('switchbot_lightlevel', properties, s.dS.lightLevel, s.timestamp))
                             }
                         } catch (e) {
                             console.error(s, e)

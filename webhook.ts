@@ -1,6 +1,7 @@
 import {IncomingMessage, Server} from "node:http";
 import {Buffer} from "node:buffer";
 import {DeviceMeta} from "./src/switchbot-api";
+import {formatMetric} from "./src/prometheus-metric";
 
 type SensorMetric = 'temperature' | 'humidity' | 'battery' | 'lightLevel'
 type SensorMetrics = Partial<Record<SensorMetric, number>>
@@ -120,30 +121,22 @@ function storeSensorStatus(deviceId: string, values: Record<string, unknown>, sn
     if (online !== undefined) snapshot.online = online
 }
 
-function escapeLabel(value: string): string {
-    return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"')
-}
-
-function formatSample(name: string, labels: string, value: number, timestamp?: number): string {
-    return `${name}{${labels}} ${value}${timestamp === undefined ? '' : ` ${timestamp}`}\n`
-}
-
 function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
     let output = ''
     snapshots.forEach((snapshot, deviceId) => {
-        const labels = [
-            `id="${escapeLabel(deviceId)}"`,
-            `name="${escapeLabel(snapshot.deviceName ?? '')}"`,
-            `hub_device_id="${escapeLabel(snapshot.hubDeviceId ?? '')}"`,
-            `device_type="${escapeLabel(snapshot.deviceType)}"`,
-        ].join(',')
-        output += formatSample('switchbot_device_info', labels, 1, snapshot.statusUpdatedAt)
+        const labels = {
+            id: deviceId,
+            name: snapshot.deviceName ?? '',
+            hub_device_id: snapshot.hubDeviceId ?? '',
+            device_type: snapshot.deviceType,
+        }
+        output += formatMetric('switchbot_device_info', labels, 1, snapshot.statusUpdatedAt)
         if (snapshot.deviceType === 'WoIOSensor' && snapshot.online !== undefined) {
-            output += formatSample('switchbot_device_online', labels, snapshot.online, snapshot.statusUpdatedAt)
+            output += formatMetric('switchbot_device_online', labels, snapshot.online, snapshot.statusUpdatedAt)
         }
         for (const [key, name] of Object.entries(metricNames) as [SensorMetric, string][]) {
             const value = snapshot.metrics[key]
-            if (value !== undefined) output += formatSample(name, labels, value, snapshot.statusUpdatedAt)
+            if (value !== undefined) output += formatMetric(name, labels, value, snapshot.statusUpdatedAt)
         }
     })
     return output
