@@ -10,9 +10,9 @@
     "tsx": "^4.20.6"
   },
   "scripts": {
-    "build": "tsc index.ts setup-webhook.ts",
+    "build": "tsc config.ts index.ts scraper.ts setup-webhook.ts webhook.ts src/switchbot-api.ts",
     "run": "node index.js",
-    "dev": "tsc index.ts setup-webhook.ts && node index.js",
+    "dev": "npm run build && node index.js",
     "setup-webhook": "node setup-webhook.js"
   }
 }

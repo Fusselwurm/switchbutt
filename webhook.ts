@@ -11,6 +11,7 @@ interface SensorSnapshot {
     hubDeviceId?: string
     metrics: SensorMetrics
     online?: 0 | 1
+    statusUpdatedAt?: number
 }
 
 interface WebhookEvent {
@@ -86,6 +87,7 @@ function storeSensorEvent(event: WebhookEvent, snapshots: Map<string, SensorSnap
         ...(typeof hubDeviceId === 'string' ? {hubDeviceId} : {}),
         metrics: {...existing?.metrics, ...metrics},
         ...(updatedDeviceType === 'WoIOSensor' ? {online: 1 as const} : {}),
+        statusUpdatedAt: Date.now(),
     })
 }
 
@@ -114,11 +116,16 @@ function storeSensorStatus(deviceId: string, values: Record<string, unknown>, sn
     const metrics = sensorMetrics(values)
     const online = statusOnline(metrics)
     snapshot.metrics = {...snapshot.metrics, ...metrics}
+    snapshot.statusUpdatedAt = Date.now()
     if (online !== undefined) snapshot.online = online
 }
 
 function escapeLabel(value: string): string {
     return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"')
+}
+
+function formatSample(name: string, labels: string, value: number, timestamp?: number): string {
+    return `${name}{${labels}} ${value}${timestamp === undefined ? '' : ` ${timestamp}`}\n`
 }
 
 function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
@@ -130,13 +137,13 @@ function renderMetrics(snapshots: Map<string, SensorSnapshot>): string {
             `hub_device_id="${escapeLabel(snapshot.hubDeviceId ?? '')}"`,
             `device_type="${escapeLabel(snapshot.deviceType)}"`,
         ].join(',')
-        output += `switchbot_device_info{${labels}} 1\n`
+        output += formatSample('switchbot_device_info', labels, 1, snapshot.statusUpdatedAt)
         if (snapshot.deviceType === 'WoIOSensor' && snapshot.online !== undefined) {
-            output += `switchbot_device_online{${labels}} ${snapshot.online}\n`
+            output += formatSample('switchbot_device_online', labels, snapshot.online, snapshot.statusUpdatedAt)
         }
         for (const [key, name] of Object.entries(metricNames) as [SensorMetric, string][]) {
             const value = snapshot.metrics[key]
-            if (value !== undefined) output += `${name}{${labels}} ${value}\n`
+            if (value !== undefined) output += formatSample(name, labels, value, snapshot.statusUpdatedAt)
         }
     })
     return output
@@ -155,6 +162,7 @@ export function newWebhook(
             hubDeviceId: device.hubDeviceId,
             metrics,
             online: device.deviceType === 'WoIOSensor' ? statusOnline(metrics) : undefined,
+            ...(initialStatuses.has(device.deviceId) ? {statusUpdatedAt: Date.now()} : {}),
         }]
     }))
     const server = new Server((req, res) => {

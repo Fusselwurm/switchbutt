@@ -27,7 +27,9 @@ export function newScraper(config: Config): Server {
         const switchbot = new SwitchbotApi(config)
         switchbot.listDevices().then((devicelist) => {
             console.debug(devicelist)
-            const promises = devicelist.map(deviceMeta => switchbot.getDevice<WoIOSensor>(deviceMeta.deviceId).then(dS => ({dS, deviceMeta})));
+            const promises = devicelist.map(deviceMeta =>
+                switchbot.getDevice<WoIOSensor>(deviceMeta.deviceId).then(dS => ({dS, deviceMeta, timestamp: Date.now()})),
+            )
             Promise.allSettled(promises).then(results => {
                 res.setHeader('Content-Type', 'text/plain;charset=utf-8')
                 results.forEach(singleResult => {
@@ -36,13 +38,13 @@ export function newScraper(config: Config): Server {
                         const s = singleResult.value;
                         try {
                             const properties = metricProperties(s.deviceMeta)
-                            res.write(fmtMetric('switchbot_humidity', properties, s.dS.humidity.toString()))
-                            res.write(fmtMetric('switchbot_temperature', properties, s.dS.temperature.toString()))
+                            res.write(fmtMetric('switchbot_humidity', properties, s.dS.humidity.toString(), s.timestamp))
+                            res.write(fmtMetric('switchbot_temperature', properties, s.dS.temperature.toString(), s.timestamp))
                             if (s.dS.battery) {
-                                res.write(fmtMetric('switchbot_battery', properties, s.dS.battery.toString()))
+                                res.write(fmtMetric('switchbot_battery', properties, s.dS.battery.toString(), s.timestamp))
                             }
                             if (s.dS.lightLevel) {
-                                res.write(fmtMetric('switchbot_lightlevel', properties, s.dS.lightLevel.toString()))
+                                res.write(fmtMetric('switchbot_lightlevel', properties, s.dS.lightLevel.toString(), s.timestamp))
                             }
                         } catch (e) {
                             console.error(s, e)
